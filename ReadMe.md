@@ -1,150 +1,113 @@
-# Real-Time Fraud Detection – Project README
+# Real-Time Fraud Detection Platform
 
-## Overview
+CPU-first, end-to-end fraud platform for streaming inference, temporal model training, model governance, and observability.
 
-This project implements a real-time machine learning pipeline for detecting fraudulent transactions. It is structured for reproducibility, robust model evaluation, and easy integration with modern data infrastructure using **Apache Spark**, **Apache Kafka**, **Apache Iceberg**, and GPU-accelerated ML frameworks (XGBoost, LightGBM).
-The project is organized into clear modules for **EDA**, **Environment Setup**, **Modeling**, and **Scripts**.
+> This project is currently **CPU-based** (no GPU runtime required or configured).
 
----
+## At A Glance
 
-## Table of Contents
-
-1. [EDA (Exploratory Data Analysis)](#eda-exploratory-data-analysis)
-2. [Environment Setup](#environment-setup)
-3. [Model](#model)
-4. [Scripts](#scripts)
-5. [References](#references)
-
----
-
-## EDA (Exploratory Data Analysis)
-
-* **Dataset:** Synthetic, feature-engineered bank account applications from Feedzai's BAF Dataset Suite.
-* **Target:** `fraud_bool` (1 = Fraud, 0 = Legitimate).
-* **Key Properties:**
-
-    * **Temporal** data with a `month` column for time-based validation.
-    * **Severe class imbalance:** \~1.1% fraudulent.
-    * **Features:** Numeric (income, credit score, etc.), categorical, binary, temporal, and engineered features.
-* **Analysis Highlights:**
-
-    * Checked and handled missing data (special codes like `-1`).
-    * Initial feature importance identified credit risk, income, and velocity features as predictive.
-    * Chose **Yeo-Johnson** transformation for numeric and **one-hot encoding** for categorical features.
-    * Emphasized need for time-based validation to prevent leakage.
-* **Findings:**
-
-    * Temporal validation is critical.
-    * Handling class imbalance and monitoring fairness are core requirements.
-* See `/EDA/README.md` for detailed insights, charts, and links to data sources.
-
----
-
-## Environment Setup
-
-* **Core Stack:**
-
-    * **Apache Spark** (distributed processing)
-    * **Apache Kafka** (real-time streaming)
-    * **Apache Iceberg** (data lake/table management)
-    * **MinIO S3** (object storage)
-    * **PostgreSQL** (catalog for Iceberg)
-    * **Kafka UI** (monitoring)
-* **Containerization:** All services run via Docker and Docker Compose for portability.
-* **Quick Start:**
-
-    1. Clone the repo.
-    2. Use the provided Makefile commands to start, stop, or rebuild services (`make start-iceberg-minio`, etc.).
-    3. Services are defined in `docker-compose-minio.yml`.
-    4. Persistent volumes and a shared network for seamless integration.
-* **Usage:**
-
-    * See `/environment/README.md` for detailed commands, service breakdown, and troubleshooting.
-
----
-
-## Model
-
-* **ML Pipeline:**
-
-    * **Algorithms:** XGBoost & LightGBM with GPU acceleration.
-    * **Splits:** Strictly time-aware (Train: months 0–3, Validation: 4, Dev-Test: 5, Hold-out: 6–7).
-    * **Preprocessing:** Yeo-Johnson for numeric, one-hot for categorical; all transformers serialized.
-    * **Class Imbalance:** SMOTE on training data only.
-    * **Evaluation:** ROC/AUC, AUC-PR, F1, confusion matrix on proper splits.
-    * **Reproducibility:** All artifacts (models, transformers, metrics) are versioned in `/models/<timestamp>/`.
-    * **Hardware:** Designed for GPU training (Colab T4 GPU, Python 3.11+).
-* **Validation Results:**
-
-    * High precision but low recall, as expected from severe class imbalance.
-    * Threshold tuning and metric plots are available.
-* **Next Steps:**
-
-    * Sklearn pipeline wrappers, full-data retraining, systematic artifact logging.
-* See `/model/README.md` for the full pipeline, metrics, code, and environment details.
-
----
-
-## Scripts
-
-* **Kafka Producer:**
-
-    * Sends data to Kafka topic for simulation of real-time streaming.
-    * Requires `confluent-kafka-python` (`pip install confluent-kafka`).
-    * Run: `python kafka-producer.py`
-* **Kafka-Spark Consumer:**
-
-    * Consumes streamed data and processes with Spark (in container).
-    * Submit with:
-
-        * `docker exec -it spark-iceberg spark-submit /home/iceberg/scripts/kafka-spark-consumer.py`
-        * Or, with more options (see scripts/README.md for command)
-    * All scripts should be accessible in `/home/iceberg/scripts/` inside the container.
-* **Notebooks and Utilities:**
-
-    * Jupyter notebooks for EDA and prototyping.
-    * Helper scripts for preprocessing, evaluation, and artifact management.
-* See `/scripts/README.md` for full details on script usage and orchestration.
-
----
-
-## References
-
-* [BAF Dataset Suite (GitHub)](https://github.com/feedzai/bank-account-fraud)
-* [SMOTE Paper](https://arxiv.org/abs/1106.1813)
-* [XGBoost Docs](https://xgboost.readthedocs.io/)
-* [LightGBM Docs](https://lightgbm.readthedocs.io/)
-* [Imbalanced-learn Docs](https://imbalanced-learn.org/)
-* [Learning Apache Iceberg: Storing the Data to MinIO S3 (Medium Blog)](https://medium.com/@MarinAgli1/learning-apache-iceberg-storing-the-data-to-minio-s3-56670cef199d)
-* See module READMEs for more links.
-
----
-
-## Repo Structure
-
-```
-/
-├── EDA/
-│   └── README.md
-├── environment/
-│   └── README.md
-├── model/
-│   └── README.md
-├── scripts/
-│   └── README.md
-├── ReadMe.md
-└── ...
+```mermaid
+flowchart LR
+  producer[CSVProducer] --> kafka[Kafka_traffic_data]
+  kafka --> stream[SparkStreamingInference]
+  stream --> rawEvents[Iceberg_db_fraud_events]
+  stream --> predEvents[Iceberg_db_fraud_predictions]
+  rawEvents --> trainer[BatchTrainingPipeline]
+  trainer --> mlflow[MLflowRegistry]
+  mlflow --> stream
+  trainer --> modelMetrics[Iceberg_db_model_metrics]
+  stream --> monitor[PrometheusAndGrafana]
+  trainer --> monitor
 ```
 
----
+## What This Repository Demonstrates
 
-## Contact
+- Real-time ingestion and scoring with Kafka + Spark Structured Streaming.
+- Temporal, leakage-aware model training and validation.
+- Ensemble fraud scoring (XGBoost + autoencoder + meta-learner).
+- Champion/challenger lifecycle with MLflow.
+- Data contracts, fairness slices, and production-style observability.
+- Local development via Compose plus cloud-targeted Kubernetes scaffolding.
 
-For questions or collaboration, open an issue or contact the project maintainer.
+## Runtime Profile
 
----
+CPU-only runtime for now (no GPU runtime configured).
 
-**All code, models, and metrics are reproducible from the scripts and notebooks in this repository.**
-**Note:** The BAF dataset is for research only. Do not deploy trained models to production.
+## Quick Start
 
----
+### Prerequisites
+
+- Docker Desktop + Compose v2
+- Python 3.10+ and `pip`
+- At least 8 GB Docker memory
+
+### Bootstrap
+
+```bash
+git clone <repository-url>
+cd "Project X"
+cp .env.example .env
+docker compose up -d --build
+docker compose ps
+```
+
+### Core Demo Flow
+
+```mermaid
+sequenceDiagram
+  participant Host as HostMachine
+  participant Kafka as Kafka
+  participant Spark as SparkInference
+  participant Iceberg as IcebergTables
+  participant Train as BatchTraining
+  participant Reg as MLflowRegistry
+
+  Host->>Kafka: Produce historical labeled events
+  Host->>Train: Run batch training job
+  Train->>Reg: Register challenger model
+  Reg-->>Train: Champion decision
+  Host->>Spark: Start inference consumer
+  Spark->>Reg: Load production model
+  Host->>Kafka: Produce simulation unlabeled events
+  Kafka->>Spark: Stream micro-batches
+  Spark->>Iceberg: Write raw and prediction tables
+```
+
+Use:
+
+```bash
+python -m pip install -r requirements.txt
+python producers/kafka_producer.py --mode historical --data-path data/data.csv --delay 0.001
+docker exec -it spark-iceberg python /home/iceberg/pipelines/batch/run_training.py
+docker exec -it spark-iceberg spark-submit /home/iceberg/pipelines/realtime/inference_consumer.py
+python producers/kafka_producer.py --mode simulation --data-path data/data.csv --delay 0.1
+```
+
+### Scale Spark Runtime Containers
+
+```bash
+docker compose up -d --scale spark-runtime=2 spark-runtime
+docker compose ps spark-runtime
+```
+
+## Service Endpoints
+
+| Service | URL | Notes |
+|---|---|---|
+| Kafka UI | `http://localhost:8080` | Topic inspection |
+| Spark UI | `http://localhost:8081` | Streaming job health |
+| Jupyter | `http://localhost:8888` | Notebook exploration |
+| MLflow | `http://localhost:5000` | Runs + model registry |
+| MinIO Console | `http://localhost:9001` | `admin` / `password` |
+| Prometheus | `http://localhost:9090` | Metrics and alerts |
+| Grafana | `http://localhost:3000` | Dashboard: Fraud Stream Observability |
+
+## Documentation Index
+
+- [Architecture](docs/architecture.md)
+- [Setup Guide](docs/setup-guide.md)
+- [ML Pipeline](docs/ml-pipeline.md)
+- [Kafka Topics](docs/kafka-topics.md)
+- [Data Dictionary](docs/data-dictionary.md)
+- [Production Readiness Runbook](docs/production-readiness.md)
+- [Kubernetes Deployment Notes](deploy/k8s/README.md)

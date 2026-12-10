@@ -1,0 +1,7 @@
+apiVersion: v2
+name: projectx
+description: Fraud detection platform workloads (training, inference, mlflow)
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+

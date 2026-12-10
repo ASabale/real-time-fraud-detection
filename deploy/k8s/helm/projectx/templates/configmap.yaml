@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: projectx-config
+  namespace: {{ .Values.namespace }}
+data:
+  KAFKA_TOPIC: {{ .Values.config.kafkaTopic | quote }}
+  KAFKA_BOOTSTRAP_INTERNAL: {{ .Values.config.kafkaBootstrapInternal | quote }}
+  MLFLOW_TRACKING_URI: {{ .Values.config.mlflowTrackingUri | quote }}
+  ENSEMBLE_MODEL_NAME: {{ .Values.config.ensembleModelName | quote }}
+  ICEBERG_RAW_TABLE: {{ .Values.config.icebergRawTable | quote }}
+  ICEBERG_PREDICTIONS_TABLE: {{ .Values.config.icebergPredictionsTable | quote }}
+  CHECKPOINT_PATH: {{ .Values.config.checkpointPath | quote }}
+  TARGET_PRECISION: {{ .Values.config.targetPrecision | quote }}
+  TRAIN_MONTHS: {{ .Values.config.trainMonths | quote }}
+  VAL_MONTHS: {{ .Values.config.valMonths | quote }}
+  DEV_TEST_MONTHS: {{ .Values.config.devTestMonths | quote }}
+  TEST_MONTHS: {{ .Values.config.testMonths | quote }}
+

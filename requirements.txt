@@ -1,0 +1,33 @@
+# ==============================================
+# Project X - Python Dependencies
+# ==============================================
+# Install: pip install -r requirements.txt
+#
+# Note: PySpark and TensorFlow are installed inside the
+# Docker containers. These are for host-side tools and
+# for reference.
+
+# --- Kafka Producer (host-side) ---
+confluent-kafka
+pandas
+
+# --- ML Training Pipeline ---
+scikit-learn
+xgboost
+imbalanced-learn
+tensorflow
+mlflow>=2.19.0
+boto3
+prometheus-client
+
+# --- Data Processing ---
+numpy
+pyarrow
+joblib
+
+# --- Visualization / Notebooks ---
+matplotlib
+jupyter
+
+# --- Spark (inside Docker container) ---
+# pyspark  # Provided by tabulario/spark-iceberg image

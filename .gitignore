@@ -1,0 +1,64 @@
+# ==============================================
+# Project X - .gitignore
+# ==============================================
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.eggs/
+*.egg
+.ipynb_checkpoints/
+
+# --- Java ---
+target/
+*.class
+*.jar
+*.war
+
+# --- Virtual environments ---
+venv/
+.venv/
+env/
+
+# --- IDE ---
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# --- Environment (keep .env.example, ignore actual .env) ---
+.env
+
+# --- Docker volumes and runtime data ---
+warehouse/
+postgres/
+minio_data/
+
+# --- Data files (too large for git) ---
+data/*.csv
+data/*.zip
+*.csv.zip
+archive/Dataset/
+
+# --- ML artifacts (generated, not committed) ---
+*.joblib
+*.h5
+*.pkl
+*.pb
+
+# --- OS files ---
+.DS_Store
+Thumbs.db
+~$*
+
+# --- Logs ---
+*.log
+
+# --- Temporary files ---
+*.tmp
+*.bak

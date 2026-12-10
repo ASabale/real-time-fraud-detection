@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: projectx-config
+  namespace: fraud-platform
+data:
+  KAFKA_TOPIC: traffic-data
+  KAFKA_BOOTSTRAP_INTERNAL: kafka:9092
+  MLFLOW_TRACKING_URI: http://mlflow:5000
+  ENSEMBLE_MODEL_NAME: fraud-ensemble
+  ICEBERG_RAW_TABLE: db.fraud_events
+  ICEBERG_PREDICTIONS_TABLE: db.fraud_predictions
+  CHECKPOINT_PATH: /home/iceberg/warehouse/checkpoints
+  TARGET_PRECISION: "0.80"
+  TRAIN_MONTHS: "0,1,2,3,4"
+  VAL_MONTHS: "5"
+  DEV_TEST_MONTHS: "6"
+  TEST_MONTHS: "7"
+

@@ -1,0 +1,29 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: training
+  namespace: {{ .Values.namespace }}
+spec:
+  schedule: {{ .Values.training.schedule | quote }}
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: training
+              image: {{ .Values.images.spark }}
+              imagePullPolicy: IfNotPresent
+              envFrom:
+                - configMapRef:
+                    name: projectx-config
+                - secretRef:
+                    name: projectx-secrets
+              command:
+                - /bin/sh
+                - -c
+                - >
+                  python /home/iceberg/pipelines/batch/run_training.py
+

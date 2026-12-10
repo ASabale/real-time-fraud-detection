@@ -1,0 +1,340 @@
+services:
+  # ============================================================
+  # Apache Kafka (KRaft mode - no Zookeeper)
+  # ============================================================
+  kafka:
+    image: bitnamilegacy/kafka:4.0
+    container_name: kafka
+    ports:
+      - "${KAFKA_EXTERNAL_PORT:-9094}:9094"
+      - "9092:9092"
+    environment:
+      - KAFKA_CFG_NODE_ID=0
+      - KAFKA_CFG_PROCESS_ROLES=broker,controller
+      - KAFKA_CFG_CONTROLLER_QUORUM_VOTERS=0@kafka:9093
+      - KAFKA_CFG_LISTENERS=PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      - KAFKA_CFG_ADVERTISED_LISTENERS=PLAINTEXT://kafka:9092,EXTERNAL://localhost:${KAFKA_EXTERNAL_PORT:-9094}
+      - KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      - KAFKA_CFG_CONTROLLER_LISTENER_NAMES=CONTROLLER
+      - ALLOW_PLAINTEXT_LISTENER=yes
+    volumes:
+      - kafka_data:/bitnami/kafka
+    networks:
+      - data-platform
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-topics.sh --bootstrap-server localhost:9092 --list || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  # ============================================================
+  # Kafka UI - Web interface for Kafka management
+  # ============================================================
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: kafka-ui
+    ports:
+      - "${KAFKA_UI_PORT:-8080}:8080"
+    environment:
+      - KAFKA_CLUSTERS_0_NAME=fraud-detection-cluster
+      - KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS=kafka:9092
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks:
+      - data-platform
+
+  # ============================================================
+  # MinIO - LOCAL S3-compatible object storage (Iceberg warehouse + MLflow artifacts)
+  # No real AWS account needed. MinIO runs locally and emulates the S3 API.
+  # The AWS_* env vars used throughout this compose file are MinIO credentials,
+  # NOT real AWS credentials.
+  # ============================================================
+  minio:
+    image: minio/minio
+    container_name: minio
+    networks:
+      data-platform:
+        aliases:
+          - warehouse.minio
+          - mlflow.minio
+    environment:
+      - MINIO_ROOT_USER=${MINIO_ROOT_USER:-admin}
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD:-password}
+    ports:
+      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    command: ["server", "/data", "--console-address", ":9001"]
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # ============================================================
+  # MinIO Client - Initializes buckets on startup
+  # ============================================================
+  mc:
+    image: minio/mc
+    container_name: mc
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      - AWS_ACCESS_KEY_ID=${MINIO_ROOT_USER:-admin}
+      - AWS_SECRET_ACCESS_KEY=${MINIO_ROOT_PASSWORD:-password}
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+    entrypoint: >
+      /bin/sh -c "
+      until (/usr/bin/mc alias set minio http://minio:9000 ${MINIO_ROOT_USER:-admin} ${MINIO_ROOT_PASSWORD:-password}) do echo '...waiting for MinIO...' && sleep 1; done;
+      /usr/bin/mc mb minio/warehouse --ignore-existing;
+      /usr/bin/mc mb minio/mlflow --ignore-existing;
+      /usr/bin/mc policy set public minio/warehouse;
+      /usr/bin/mc policy set public minio/mlflow;
+      echo 'MinIO buckets initialized successfully.';
+      exit 0;
+      "
+    networks:
+      - data-platform
+
+  # ============================================================
+  # PostgreSQL - Backend store for MLflow + Iceberg REST catalog
+  # ============================================================
+  postgres:
+    image: postgres:13.4-bullseye
+    container_name: postgres
+    networks:
+      - data-platform
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-admin}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-password}
+      - POSTGRES_DB=${POSTGRES_DB:-platform_db}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-admin}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # ============================================================
+  # Iceberg REST Catalog
+  # ============================================================
+  rest:
+    image: tabulario/iceberg-rest
+    container_name: iceberg-rest
+    networks:
+      - data-platform
+    ports:
+      - "${ICEBERG_REST_PORT:-8181}:8181"
+    environment:
+      - AWS_ACCESS_KEY_ID=${MINIO_ROOT_USER:-admin}
+      - AWS_SECRET_ACCESS_KEY=${MINIO_ROOT_PASSWORD:-password}
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+      - CATALOG_WAREHOUSE=s3://warehouse
+      - CATALOG_IO__IMPL=org.apache.iceberg.aws.s3.S3FileIO
+      - CATALOG_S3_ENDPOINT=http://minio:9000
+      - CATALOG_S3_PATH_STYLE_ACCESS=true
+    depends_on:
+      minio:
+        condition: service_healthy
+
+  # ============================================================
+  # Spark + Iceberg - Notebook server, Spark master, pipeline runtime
+  # ============================================================
+  spark-iceberg:
+    build:
+      context: .
+      dockerfile: deploy/docker/spark-iceberg.Dockerfile
+    image: projectx/spark-iceberg:local
+    container_name: spark-iceberg
+    depends_on:
+      rest:
+        condition: service_started
+      minio:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks:
+      - data-platform
+    environment:
+      - SPARK_HOME=/opt/spark
+      - PYSPARK_PYTHON=/usr/local/bin/python
+      - PYSPARK_DRIVER_PYTHON=/usr/local/bin/python
+      - PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/spark/bin:/opt/spark/sbin
+      - AWS_ACCESS_KEY_ID=${MINIO_ROOT_USER:-admin}
+      - AWS_SECRET_ACCESS_KEY=${MINIO_ROOT_PASSWORD:-password}
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+      - MLFLOW_TRACKING_URI=http://mlflow:5000
+      - MLFLOW_S3_ENDPOINT_URL=http://minio:9000
+    volumes:
+      - ./warehouse:/home/iceberg/warehouse
+      - ./notebooks:/home/iceberg/notebooks/notebooks
+      - ./pipelines:/home/iceberg/pipelines
+      - ./data:/home/iceberg/data
+      - ./producers:/home/iceberg/producers
+      - ./config:/home/iceberg/config
+    ports:
+      - "${JUPYTER_PORT:-8888}:8888"
+      - "${SPARK_UI_PORT:-8081}:8080"
+      - "${SPARK_HISTORY_PORT:-18080}:18080"
+      - "${INFERENCE_METRICS_PORT:-9108}:9108"
+    entrypoint: /bin/sh
+    command: >
+      -c "
+      printf '%s\n' \
+      'spark.sql.catalog.demo=org.apache.iceberg.spark.SparkCatalog' \
+      'spark.sql.catalog.demo.type=rest' \
+      'spark.sql.catalog.demo.uri=http://rest:8181' \
+      'spark.sql.catalog.demo.io-impl=org.apache.iceberg.aws.s3.S3FileIO' \
+      'spark.sql.catalog.demo.warehouse=s3://warehouse' \
+      'spark.sql.catalog.demo.s3.endpoint=http://minio:9000' \
+      'spark.sql.catalog.demo.s3.path-style-access=true' \
+      >> /opt/spark/conf/spark-defaults.conf &&
+      ./entrypoint.sh notebook
+      "
+
+  # ============================================================
+  # Spark Runtime - scalable worker-style runtime for jobs
+  # Scale with: docker compose up -d --scale spark-runtime=3 spark-runtime
+  # ============================================================
+  spark-runtime:
+    build:
+      context: .
+      dockerfile: deploy/docker/spark-iceberg.Dockerfile
+    image: projectx/spark-iceberg:local
+    depends_on:
+      rest:
+        condition: service_started
+      minio:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      mlflow:
+        condition: service_started
+    networks:
+      - data-platform
+    environment:
+      - SPARK_HOME=/opt/spark
+      - PYSPARK_PYTHON=/usr/local/bin/python
+      - PYSPARK_DRIVER_PYTHON=/usr/local/bin/python
+      - PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/spark/bin:/opt/spark/sbin
+      - AWS_ACCESS_KEY_ID=${MINIO_ROOT_USER:-admin}
+      - AWS_SECRET_ACCESS_KEY=${MINIO_ROOT_PASSWORD:-password}
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+      - MLFLOW_TRACKING_URI=http://mlflow:5000
+      - MLFLOW_S3_ENDPOINT_URL=http://minio:9000
+      - SPARK_RUNTIME_ROLE=worker
+    volumes:
+      - ./warehouse:/home/iceberg/warehouse
+      - ./pipelines:/home/iceberg/pipelines
+      - ./data:/home/iceberg/data
+      - ./config:/home/iceberg/config
+    entrypoint: /bin/sh
+    command: >
+      -c "
+      printf '%s\n' \
+      'spark.sql.catalog.demo=org.apache.iceberg.spark.SparkCatalog' \
+      'spark.sql.catalog.demo.type=rest' \
+      'spark.sql.catalog.demo.uri=http://rest:8181' \
+      'spark.sql.catalog.demo.io-impl=org.apache.iceberg.aws.s3.S3FileIO' \
+      'spark.sql.catalog.demo.warehouse=s3://warehouse' \
+      'spark.sql.catalog.demo.s3.endpoint=http://minio:9000' \
+      'spark.sql.catalog.demo.s3.path-style-access=true' \
+      >> /opt/spark/conf/spark-defaults.conf &&
+      sleep infinity
+      "
+    restart: unless-stopped
+
+  # ============================================================
+  # MLflow - Model tracking, registry, and artifact management
+  # ============================================================
+  mlflow:
+    build:
+      context: .
+      dockerfile: deploy/docker/mlflow.Dockerfile
+    image: projectx/mlflow:local
+    container_name: mlflow
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    networks:
+      - data-platform
+    ports:
+      - "${MLFLOW_PORT:-5000}:5000"
+    environment:
+      - MLFLOW_S3_ENDPOINT_URL=http://minio:9000    # Points to local MinIO, NOT AWS
+      - AWS_ACCESS_KEY_ID=${MINIO_ROOT_USER:-admin}
+      - AWS_SECRET_ACCESS_KEY=${MINIO_ROOT_PASSWORD:-password}
+      - AWS_DEFAULT_REGION=${AWS_REGION:-us-east-1}
+    command: >
+      mlflow server
+      --host 0.0.0.0
+      --port 5000
+      --backend-store-uri postgresql://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-password}@postgres:5432/${POSTGRES_DB:-platform_db}
+      --default-artifact-root s3://mlflow/
+
+  # ============================================================
+  # Prometheus - Metrics collection and alerting
+  # ============================================================
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: prometheus
+    networks:
+      - data-platform
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--web.enable-lifecycle"
+    depends_on:
+      spark-iceberg:
+        condition: service_started
+
+  # ============================================================
+  # Grafana - Dashboards and visualization
+  # ============================================================
+  grafana:
+    image: grafana/grafana:11.1.4
+    container_name: grafana
+    networks:
+      - data-platform
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin}
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      prometheus:
+        condition: service_started
+
+# ============================================================
+# Volumes
+# ============================================================
+volumes:
+  kafka_data:
+  minio_data:
+  postgres_data:
+
+# ============================================================
+# Networks
+# ============================================================
+networks:
+  data-platform:
+    driver: bridge

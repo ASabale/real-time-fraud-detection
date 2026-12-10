@@ -1,0 +1,29 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: training
+  namespace: fraud-platform
+spec:
+  schedule: "0 2 * * *"
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: training
+              image: projectx/spark-iceberg:local
+              imagePullPolicy: IfNotPresent
+              envFrom:
+                - configMapRef:
+                    name: projectx-config
+                - secretRef:
+                    name: projectx-secrets
+              command:
+                - /bin/sh
+                - -c
+                - >
+                  python /home/iceberg/pipelines/batch/run_training.py
+

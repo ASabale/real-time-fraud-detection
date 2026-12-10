@@ -1,0 +1,35 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inference
+  namespace: fraud-platform
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: inference
+  template:
+    metadata:
+      labels:
+        app: inference
+    spec:
+      containers:
+        - name: inference
+          image: projectx/spark-iceberg:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 9108
+          env:
+            - name: INFERENCE_METRICS_PORT
+              value: "9108"
+          envFrom:
+            - configMapRef:
+                name: projectx-config
+            - secretRef:
+                name: projectx-secrets
+          command:
+            - /bin/sh
+            - -c
+            - >
+              spark-submit /home/iceberg/pipelines/realtime/inference_consumer.py
+

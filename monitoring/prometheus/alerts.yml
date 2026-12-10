@@ -1,0 +1,30 @@
+groups:
+  - name: fraud-stream-alerts
+    rules:
+      - alert: FraudStreamContractViolations
+        expr: increase(fraud_stream_contract_violations_total[5m]) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Fraud stream contract violations detected"
+          description: "Streaming inference saw one or more data contract violations in the last 5 minutes."
+
+      - alert: FraudStreamScoringErrors
+        expr: increase(fraud_stream_scoring_errors_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Fraud stream scoring errors detected"
+          description: "Scoring errors are occurring in streaming inference."
+
+      - alert: FraudStreamNoScoringActivity
+        expr: increase(fraud_stream_rows_scored_total[15m]) == 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Fraud stream has no scored rows"
+          description: "No rows were scored for 15 minutes; check producer, Kafka lag, and stream health."
+

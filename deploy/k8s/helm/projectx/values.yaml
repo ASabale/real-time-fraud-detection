@@ -1,0 +1,31 @@
+namespace: fraud-platform
+
+images:
+  spark: projectx/spark-iceberg:local
+  mlflow: projectx/mlflow:local
+
+config:
+  kafkaTopic: traffic-data
+  kafkaBootstrapInternal: kafka:9092
+  mlflowTrackingUri: http://mlflow:5000
+  ensembleModelName: fraud-ensemble
+  icebergRawTable: db.fraud_events
+  icebergPredictionsTable: db.fraud_predictions
+  checkpointPath: /home/iceberg/warehouse/checkpoints
+  targetPrecision: "0.80"
+  trainMonths: "0,1,2,3,4"
+  valMonths: "5"
+  devTestMonths: "6"
+  testMonths: "7"
+
+secrets:
+  awsAccessKeyId: change-me
+  awsSecretAccessKey: change-me
+  mlflowS3EndpointUrl: http://minio:9000
+  postgresUser: admin
+  postgresPassword: password
+  postgresDb: platform_db
+
+training:
+  schedule: "0 2 * * *"
+
